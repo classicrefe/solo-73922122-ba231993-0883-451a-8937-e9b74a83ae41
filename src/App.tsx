@@ -5,8 +5,9 @@ import { SequenceList } from './components/SequenceList';
 import { JsonDialog } from './components/JsonDialog';
 import { HelpDialog } from './components/HelpDialog';
 import { defaultExample, examples } from './score/examples';
-import { expandScore, resolveLoopRange, stepIndex } from './score/expand';
+import { stepIndex } from './score/expand';
 import { parseScoreText } from './score/parse';
+import { createTimeline } from './score/timeline';
 import { describeEvent } from './score/labels';
 import {
   createInitialState,
@@ -22,16 +23,17 @@ function initState(): TurnerState {
   if (persisted) {
     try {
       const base = createInitialState(persisted.source);
-      const index = Math.max(0, Math.min(persisted.index, base.events.length - 1));
-      const exists = (id: string | null) =>
-        id === null || base.events.some((e) => e.occId === id);
+      const total = base.timeline.total;
+      const index = Math.max(0, Math.min(persisted.index, total - 1));
+      // occ-N 即下标：只校验非空标记是否仍在谱内，无需枚举全曲；旧版续练记录直接兼容
+      const exists = (id: string | null) => id === null || base.timeline.hasOccId(id);
       const marks: LoopMarks =
         exists(persisted.marks.startOccId) && exists(persisted.marks.endOccId)
           ? persisted.marks
           : { startOccId: null, endOccId: null };
       return { ...base, index, marks };
     } catch {
-      // 持久化的内容若已不合法，回退到内置示例
+      // 持久化的内容若已不合法 / 超限，回退到内置示例
     }
   }
   return createInitialState(defaultExample.json);
@@ -51,10 +53,11 @@ export default function App() {
   const noticeTimer = useRef<number | null>(null);
 
   const range = useMemo(
-    () => resolveLoopRange(state.marks, state.events),
-    [state.marks, state.events],
+    () => state.timeline.resolveRange(state.marks),
+    [state.marks, state.timeline],
   );
-  const current = state.events[state.index] ?? state.events[0];
+  const current = state.timeline.getEvent(state.index);
+  const total = state.timeline.total;
 
   useEffect(() => {
     savePersisted(state);
@@ -68,7 +71,7 @@ export default function App() {
 
   const handleStep = useCallback(
     (dir: 1 | -1) => {
-      const result = stepIndex(state.index, state.events.length, range, dir);
+      const result = stepIndex(state.index, total, range, dir);
       dispatch(dir === 1 ? { type: 'NEXT' } : { type: 'PREV' });
       if (result.wrapped && range) {
         notify(
@@ -84,7 +87,7 @@ export default function App() {
         );
       }
     },
-    [state.index, state.events.length, range, notify],
+    [state.index, total, range, notify],
   );
 
   const handleMarkStart = useCallback(() => {
@@ -94,7 +97,7 @@ export default function App() {
 
   const handleMarkEnd = useCallback(() => {
     const nextMarks: LoopMarks = { ...state.marks, endOccId: current.occId };
-    const nextRange = resolveLoopRange(nextMarks, state.events);
+    const nextRange = state.timeline.resolveRange(nextMarks);
     dispatch({ type: 'MARK_END' });
     if (nextRange) {
       notify(
@@ -104,7 +107,7 @@ export default function App() {
     } else {
       notify(`已设循环尾：${describeEvent(current)}`, 'loop');
     }
-  }, [current, state.marks, state.events, notify]);
+  }, [current, state.marks, state.timeline, notify]);
 
   const handleClearLoop = useCallback(() => {
     if (!state.marks.startOccId && !state.marks.endOccId) return;
@@ -119,15 +122,16 @@ export default function App() {
     [],
   );
 
-  /** 换谱：解析成功才 dispatch；失败返回错误，现有 state（谱/位置/循环）原封不动 */
+  /** 换谱：解析 + 建惰性时间线成功才 dispatch；失败返回错误，现有 state（谱/位置/循环）原封不动 */
   const handleApplyJson = useCallback(
     (text: string): string | null => {
       try {
         const score = parseScoreText(text);
-        const events = expandScore(score);
-        dispatch({ type: 'LOAD', source: text, score, events });
+        // 只构建 O(原谱规模) 的长度元数据；超限时这里抛出含“100 万”原因的错误
+        const timeline = createTimeline(score);
+        dispatch({ type: 'LOAD', source: text, score, timeline });
         setJsonOpen(false);
-        notify(`已载入《${score.title}》：展开为 ${events.length} 个演奏位置，位置与循环已重置。`);
+        notify(`已载入《${score.title}》：共 ${timeline.total.toLocaleString('en-US')} 个演奏位置，位置与循环已重置。`);
         return null;
       } catch (err) {
         return err instanceof Error ? err.message : String(err);
@@ -199,7 +203,7 @@ export default function App() {
           e.preventDefault();
           dispatch({
             type: 'GOTO',
-            index: range ? range.endIndex : state.events.length - 1,
+            index: range ? range.endIndex : total - 1,
           });
           break;
         default:
@@ -216,7 +220,7 @@ export default function App() {
     handleMarkEnd,
     handleClearLoop,
     range,
-    state.events.length,
+    total,
   ]);
 
   return (
@@ -280,7 +284,7 @@ export default function App() {
       <LoopBar
         marks={state.marks}
         range={range}
-        events={state.events}
+        timeline={state.timeline}
         laps={state.laps}
         onMarkStart={handleMarkStart}
         onMarkEnd={handleMarkEnd}
@@ -291,13 +295,13 @@ export default function App() {
         <Stage
           event={current}
           index={state.index}
-          total={state.events.length}
+          total={total}
           inLoop={range !== null}
           onPrev={() => handleStep(-1)}
           onNext={() => handleStep(1)}
         />
         <SequenceList
-          events={state.events}
+          timeline={state.timeline}
           currentIndex={state.index}
           range={range}
           onGoto={handleGoto}

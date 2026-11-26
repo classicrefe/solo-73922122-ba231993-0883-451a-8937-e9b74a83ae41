@@ -52,12 +52,13 @@ export function Stage({ event, index, total, inLoop, onPrev, onNext }: StageProp
             <h2>{measureTitle(event)}</h2>
             {event.label ? <span className="measure-label">{event.label}</span> : null}
             <span className="occurrence-hint">
-              源小节序号 {event.autoNo} · 演奏中的第 {index + 1} 个位置
+              源小节序号 {event.autoNo} · 演奏中的第 {(index + 1).toLocaleString('en-US')} 个位置
             </span>
           </div>
         </div>
         <div className="position-pill" data-testid="position-label">
-          演奏位置 <strong>{index + 1}</strong> / {total}
+          演奏位置 <strong>{(index + 1).toLocaleString('en-US')}</strong> /{' '}
+          {total.toLocaleString('en-US')}
           {inLoop ? <span className="in-loop-dot" title="当前处于循环区间内">循环中</span> : null}
         </div>
       </div>

@@ -1,8 +1,12 @@
 # 简谱翻谱器（JSON Jianpu Page Turner）
 
 乐手粘贴 JSON 简谱后，按**实际演奏次序**前后翻页：看到简谱、小节号，以及当前位置在
-**每一层反复中的遍次**和所处尾句。支持嵌套反复、各遍尾句（房子）、按演奏事件标记循环，
+**每一层反复中的遍次**和所处尾句。支持嵌套反复、各遍长短不同的尾句（房子）、按演奏事件标记循环，
 以及换谱失败时完整保留原谱 / 位置 / 循环。
+
+演奏位置上限 **100 万**：载入时**不展开全曲**，只建立与原谱节点数同阶的长度 / 前缀和索引
+（额外内存 O(原谱规模)，不随演奏次数膨胀），任意演奏序号都可二分 + 逐层直接定位；
+右侧顺序栏最多渲染 **100 行**并跟随当前页，另带“演奏序号跳页”输入框，适合长谱远距离跳转。
 
 - 技术栈：Vite + React 18 + TypeScript（纯函数谱面引擎 + Vitest + Testing Library）
 - 交付：多阶段 Dockerfile + Docker Compose（构建静态包，nginx 托管）
@@ -49,6 +53,22 @@ docker compose down
 ```
 
 其中第 3 小节出现 4 次（外1内1、外1内2、外2内1、外2内2），页面徽标会分别标明。
+
+### 长谱与惰性定位（100 万位置上限）
+
+引擎不再把全曲物化成 `PerfEvent[]`，而是由 `src/score/timeline.ts` 提供随机访问 `Timeline`：
+
+1. 给每个源节点计算“它贡献多少个演奏位置”：小节 = 1；反复段 = `times × 主体长度 + 各遍尾句长度之和`
+   （**逐遍**加尾句长度，所以同一反复段各遍尾句小节数不同也不会错位）；
+2. 每层节点数组保存一份前缀和，定位 `index` 时在前缀和上二分，再按“第 p 遍主体 → 第 p 遍尾句”
+   用长度做减法逐层下沉，复杂度约为 O(树深 × log 兄弟数 + 反复遍数)，**不从 0 逐个枚举**；
+3. `occId` 固定为 `occ-<index>`，循环标记 / localStorage 续练记录直接按下标解析，
+   旧版本的 `occ-N` 记录原样兼容；端点行即使不在顺序栏的 100 行窗口内，双向回绕也照常工作；
+4. 长度用“超过 100 万即饱和”的安全整数计算，遇到 `20^5` 这类天文展开会在载入阶段直接报
+   “超过上限 1,000,000（100 万）”，不会卡死或 OOM。
+
+内置示例“**万里长征 · 99 万位置长谱**”是一段 4 层 ×20 遍反复的紧凑 JSON，共 **992,002** 个位置，
+最内层第 1 遍是 1 小节短尾句、第 20 遍是 3 小节长尾句，可直接用来验证远跳与不等长尾句。
 
 ---
 
@@ -110,7 +130,9 @@ docker compose down
 - `[`：把当前演奏事件设为循环首；`]`：设为循环尾
 - `Esc` 或“退出循环”：清除循环区间，**当前页位置不变**，之后按整首谱继续翻
 - `Home` / `End`：跳到循环首 / 尾（无循环时为全曲开头 / 结尾）
-- 右侧“演奏顺序”列表列出全部展开事件，点击任意行直接跳转；`首` / `尾` 标记循环边界
+- 右侧“演奏序号跳页”：输入 `1–总位置数` 的序号后回车或点“跳页”，直接远跳；越界 / 非整数会提示原因
+- 右侧“演奏顺序”窗口**最多渲染 100 行**并自动跟随当前页；“上一段 / 下一段”每次平移 100 行，
+  当前页不在窗口内时可点“定位到当前页”；点击任意行直接跳转，`首` / `尾` 标记循环边界（端点未渲染也不影响循环）
 
 循环规则：
 
@@ -123,20 +145,30 @@ docker compose down
 ## 五、自测
 
 ```bash
-npm test        # 25 个用例：引擎 18 + 组件集成 7
+npm test        # 43 个用例：引擎 18 + Timeline 10 + 组件集成 7 + 长谱专项集成 8
 npm run build   # 类型检查 + 生产构建
 ```
+
+Timeline 测试含 200 棵随机嵌套 / 各遍不等长尾句谱，逐下标与独立的朴素枚举实现比对；
+另有 992,002 位置长谱的头部 / 尾部 / 400 个随机下标抽检、超限拒绝与 occId 解析用例。
 
 真实浏览器走查脚本（需先 `npm run build` 并启动 `npx vite preview --port 8099`；
 若 Playwright 自带 Chromium 下载慢，可用 `PW_EXECUTABLE=/path/to/chromium` 指定系统浏览器）：
 
 ```bash
-node e2e/browser-check.mjs http://localhost:8099
+node e2e/browser-check.mjs    http://localhost:8099   # 原有 35 项回归
+node e2e/longscore-check.mjs  http://localhost:8099   # 长谱专项 35 项
 ```
 
-35 项浏览器断言覆盖：嵌套展开、各层遍次 / 尾句徽标、外层重来后内层重置、
-同一小节不同遍设为首尾、双向回绕、非法 JSON 保留原状态、退出循环后续翻、合法换谱与键盘翻页；
-截图写到 `selfcheck-screenshots/`（含桌面循环态、错误保留态与移动端）。
+- `browser-check.mjs` 的 35 项断言覆盖：嵌套展开、各层遍次 / 尾句徽标、外层重来后内层重置、
+  同一小节不同遍设为首尾、双向回绕、非法 JSON 保留原状态、退出循环后续翻、合法换谱与键盘翻页。
+- `longscore-check.mjs` 的 35 项断言覆盖：992,002 位置只渲染 100 行、输入 500001 在实测中远跳耗时
+  几十毫秒、窗口居中当前行、远距位置各层遍次正确、1 小节 / 3 小节不等长尾句、`#2 ↔ #500001`
+  （同为第 101 小节不同遍且首端点未渲染）双向回绕、刷新恢复谱 / 页码 / 循环、超限谱提示
+  “100 万”并完整保留旧状态。
+
+截图写到 `selfcheck-screenshots/`：`01–11` 为原有桌面 / 移动端走查，`12–18` 为长谱初始态、
+50 万远跳、循环标记 / 回绕、不等长尾句、刷新恢复与超限保留态。
 
 Docker 镜像内执行的也是 `npm ci && npm run build`，因此类型检查或测试外的构建错误会直接中断镜像构建。
 
@@ -148,15 +180,16 @@ Docker 镜像内执行的也是 `npm ci && npm run build`，因此类型检查�
 src/
   score/
     types.ts        # 数据模型
-    parse.ts        # JSON 解析 / 别名兼容 / 中文校验
-    expand.ts       # 谱树 -> 演奏事件序列；循环区间与迈步规则
+    parse.ts        # JSON 解析 / 别名兼容 / 中文校验；MAX_EVENTS = 1,000,000
+    timeline.ts     # 惰性长度索引 + 前缀和二分随机定位；occ-N 解析与循环区间
+    expand.ts       # stepIndex 回绕规则；expandScore 仅保留为测试 / 核对用的全量物化
     labels.ts       # 徽标 / 位置描述
-    examples.ts     # 两首内置示例
-    engine.test.ts  # 引擎单测
-  state/turner.ts   # useReducer 状态、localStorage 持久化
-  components/       # Stage / LoopBar / SequenceList / 两个对话框
+    examples.ts     # 两首常规示例 + 992,002 位置“万里长征”长谱
+    engine.test.ts / timeline.test.ts
+  state/turner.ts   # useReducer 状态、localStorage 持久化（v1 occ-N 兼容）
+  components/       # Stage / LoopBar / SequenceList(100 行窗口 + 序号跳页) / 两个对话框
   App.tsx
-e2e/browser-check.mjs
+e2e/browser-check.mjs / e2e/longscore-check.mjs
 Dockerfile / nginx.conf / docker-compose.yml
 ```
 
@@ -165,4 +198,8 @@ Dockerfile / nginx.conf / docker-compose.yml
 - 一页对应一个“实际演奏到的小节事件”；尚未做整页多小节排版与自动缩放。
 - 简谱按文本渲染（数字、`-` 延音、`|` 小节线有基础样式），尚未渲染高低音点、减时线、连音线等二维谱面符号。
 - 循环为手动标记的两点闭区间，暂不支持“循环 N 遍后自动退出”和多个循环段。
-- 本环境没有 Docker 守护进程，compose 文件只做了结构校验；镜像构建步骤已在宿主机用等价的 `npm ci` / `npm run build` 验证，尚未在本机实际执行 `docker compose up`。
+- 顺序栏采用“100 行滑动窗口 + 上一段 / 下一段”，不是按像素高度的连续虚拟滚动；远距离浏览主要靠序号跳页。
+- 交付环境没有 Docker 守护进程 / socket（容器内 `CapEff=0`），因此未能在本机实际执行 `docker compose up --build`；
+  已用等价的 `npm ci`、`npm run build`（含 `tsc --noEmit`）验证镜像构建步骤，并用 `vite preview`
+  托管 `dist/` 跑通两套共 70 项 Playwright 浏览器断言。在装有 Docker 的机器上仍可直接
+  `docker compose up --build -d` 后访问 <http://localhost:8080>。

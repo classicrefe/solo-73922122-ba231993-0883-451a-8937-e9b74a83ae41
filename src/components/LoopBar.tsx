@@ -1,26 +1,28 @@
-import type { LoopMarks, LoopRange, PerfEvent } from '../score/types';
+import type { LoopMarks, LoopRange } from '../score/types';
+import type { Timeline } from '../score/timeline';
 import { describeEvent, loopRangeLabel } from '../score/labels';
 
 interface LoopBarProps {
   marks: LoopMarks;
   range: LoopRange | null;
-  events: PerfEvent[];
+  timeline: Timeline;
   laps: number;
   onMarkStart: () => void;
   onMarkEnd: () => void;
   onClear: () => void;
 }
 
-function markSummary(occId: string | null, events: PerfEvent[]): string {
+function markSummary(occId: string | null, timeline: Timeline): string {
   if (!occId) return '未标记';
-  const ev = events.find((e) => e.occId === occId);
-  return ev ? describeEvent(ev) : '标记已失效';
+  const index = timeline.indexOfOccId(occId);
+  if (index === null) return '标记已失效';
+  return describeEvent(timeline.getEvent(index));
 }
 
 export function LoopBar({
   marks,
   range,
-  events,
+  timeline,
   laps,
   onMarkStart,
   onMarkEnd,
@@ -65,7 +67,7 @@ export function LoopBar({
           <>
             <span className="loop-tag">循环中</span>
             <span className="loop-range" data-testid="loop-range">
-              {loopRangeLabel(range, events)}
+              {loopRangeLabel(range, timeline)}
             </span>
             <span className="loop-laps" data-testid="loop-laps">
               已回绕 {laps} 次
@@ -76,10 +78,10 @@ export function LoopBar({
           <>
             <span className="loop-tag idle">未开启循环</span>
             <span className="mark-line" data-testid="mark-start-summary">
-              首：{markSummary(marks.startOccId, events)}
+              首：{markSummary(marks.startOccId, timeline)}
             </span>
             <span className="mark-line" data-testid="mark-end-summary">
-              尾：{markSummary(marks.endOccId, events)}
+              尾：{markSummary(marks.endOccId, timeline)}
             </span>
             <span className="loop-tip">
               按演奏次序把当前页标为首 / 尾；同一小节的不同遍是不同位置，可分别选取

@@ -1,8 +1,11 @@
-import { MAX_EVENTS } from './parse';
-import type { LayerPass, LoopMarks, LoopRange, PerfEvent, Score, ScoreNode } from './types';
+import { createTimeline } from './timeline';
+import type { LoopMarks, LoopRange, PerfEvent, Score } from './types';
 
 /**
- * 把带嵌套反复 / 尾句的谱树展开成一维“演奏次序”。
+ * 把带嵌套反复 / 尾句的谱树完整展开成一维“演奏次序”。
+ *
+ * 新代码（App / reducer / 顺序栏窗口）请直接使用 createTimeline() 的随机访问能力，
+ * 以免在 100 万位置级长谱上一次性分配全部事件；本函数主要保留给引擎单测与脚本核对。
  *
  * 关键语义：
  * - 反复段主体展开 times 遍；每遍主体后接该遍对应的尾句（如有）。
@@ -10,56 +13,10 @@ import type { LayerPass, LoopMarks, LoopRange, PerfEvent, Score, ScoreNode } fro
  * - 同一源小节在不同遍次产生不同的 PerfEvent（不同 occId / path），可分别选为循环边界。
  */
 export function expandScore(score: Score): PerfEvent[] {
-  const events: PerfEvent[] = [];
-
-  const walk = (nodes: ScoreNode[], path: LayerPass[]): void => {
-    for (const node of nodes) {
-      if (events.length >= MAX_EVENTS) {
-        throw new Error(`展开后的演奏事件超过上限 ${MAX_EVENTS}，请检查 times 是否过大或谱面是否有误。`);
-      }
-
-      if (node.kind === 'measure') {
-        events.push({
-          occId: `occ-${events.length}`,
-          index: events.length,
-          nodeId: node.id,
-          measureNo: node.no,
-          autoNo: node.autoNo,
-          label: node.label,
-          notes: node.notes,
-          path: path.map((layer) => ({ ...layer })),
-        });
-        continue;
-      }
-
-      for (let pass = 1; pass <= node.times; pass += 1) {
-        const baseLayer: LayerPass = {
-          repeatId: node.id,
-          label: node.label,
-          pass,
-          times: node.times,
-          endingLabel: null,
-        };
-
-        // 主体：每一遍都重新 walk，内层反复状态（第几遍）自然重置
-        walk(node.body, [...path, baseLayer]);
-
-        // 该遍的尾句（如有）
-        const ending = node.endings.find((e) => e.passes.includes(pass));
-        if (ending) {
-          walk(ending.body, [
-            ...path,
-            { ...baseLayer, endingLabel: ending.label },
-          ]);
-        }
-      }
-    }
-  };
-
-  walk(score.body, []);
-
-  if (events.length === 0) {
-    throw new Error('展开结果为空：谱中没有可演奏的小节。');
+  const timeline = createTimeline(score);
+  const events: PerfEvent[] = new Array(timeline.total);
+  for (let i = 0; i < timeline.total; i += 1) {
+    events[i] = timeline.getEvent(i);
   }
   return events;
 }

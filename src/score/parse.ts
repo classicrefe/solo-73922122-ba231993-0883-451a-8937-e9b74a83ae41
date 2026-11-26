@@ -44,7 +44,8 @@ const ENDINGS_KEYS = ['endings', 'branches', 'voltas', 'tails', '尾句'];
 const PASSES_KEYS = ['passes', 'pass', 'when', '遍次'];
 
 const MAX_TIMES = 20;
-export const MAX_EVENTS = 20000;
+/** 演奏位置（展开事件）上限：从 2 万提升到 100 万 */
+export const MAX_EVENTS = 1_000_000;
 
 function noteTokenToString(token: unknown, path: string): string {
   if (typeof token === 'string') return token;

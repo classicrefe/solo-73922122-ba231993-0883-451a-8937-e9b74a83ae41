@@ -26,9 +26,11 @@ export function describeEvent(ev: PerfEvent): string {
   return `#${ev.index + 1} 第${ev.measureNo}小节${extras ? `（${extras}）` : ''}`;
 }
 
-export function loopRangeLabel(range: LoopRange, events: PerfEvent[]): string {
-  const a = events[range.startIndex];
-  const b = events[range.endIndex];
-  if (!a || !b) return '';
+export function loopRangeLabel(
+  range: LoopRange,
+  access: { getEvent(index: number): PerfEvent },
+): string {
+  const a = access.getEvent(range.startIndex);
+  const b = access.getEvent(range.endIndex);
   return `#${range.startIndex + 1} 第${a.measureNo}小节 ↔ #${range.endIndex + 1} 第${b.measureNo}小节`;
 }

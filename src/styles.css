@@ -662,10 +662,135 @@ kbd {
   line-height: 1.5;
 }
 
+.seq-header-tip {
+  margin-top: 6px !important;
+}
+
+/* 演奏序号跳页 */
+.jump-form {
+  margin-top: 10px;
+}
+
+.jump-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  margin-bottom: 5px;
+}
+
+.jump-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.jump-input {
+  width: 104px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.jump-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 隐藏 number input 的步进箭头，避免挤占宽度（仍可键盘上下） */
+.jump-input::-webkit-outer-spin-button,
+.jump-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.jump-input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.jump-total {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jump-btn {
+  margin-left: auto;
+  padding: 7px 14px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+.jump-error {
+  margin: 6px 0 0 !important;
+  color: var(--error) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+
+/* 百行窗口翻段条 */
+.seq-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.window-step {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.window-step:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.window-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.seq-window-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.seq-follow-current {
+  width: 100%;
+  margin-top: 8px;
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.seq-follow-current:hover {
+  background: #f4d2c8;
+}
+
 .sequence-list {
   overflow-y: auto;
   padding: 8px;
-  scroll-behavior: smooth;
 }
 
 .seq-row {
@@ -706,16 +831,18 @@ kbd {
 
 .seq-index {
   flex: none;
-  width: 26px;
+  min-width: 26px;
   height: 26px;
+  padding: 0 7px;
   display: grid;
   place-items: center;
   border-radius: 8px;
   background: #ece3cf;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .seq-row.current .seq-index {

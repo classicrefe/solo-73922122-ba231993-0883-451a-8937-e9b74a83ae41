@@ -1,12 +1,14 @@
-import { expandScore, resolveLoopRange, stepIndex } from '../score/expand';
+import { stepIndex } from '../score/expand';
 import { parseScoreText } from '../score/parse';
-import type { LoopMarks, PerfEvent, Score } from '../score/types';
+import { createTimeline, occIdFor, type Timeline } from '../score/timeline';
+import type { LoopMarks, Score } from '../score/types';
 
 export interface TurnerState {
   /** 当前生效的、合法的 JSON 原文 */
   source: string;
   score: Score;
-  events: PerfEvent[];
+  /** 惰性演奏时间线（只保留 O(原谱规模) 的元数据，不展开全曲） */
+  timeline: Timeline;
   index: number;
   marks: LoopMarks;
   /** 循环回绕次数（仅作可见反馈） */
@@ -20,16 +22,23 @@ export type TurnerAction =
   | { type: 'MARK_START' }
   | { type: 'MARK_END' }
   | { type: 'CLEAR_LOOP' }
-  | { type: 'LOAD'; source: string; score: Score; events: PerfEvent[]; index?: number; marks?: LoopMarks }
+  | {
+      type: 'LOAD';
+      source: string;
+      score: Score;
+      timeline: Timeline;
+      index?: number;
+      marks?: LoopMarks;
+    }
   | { type: 'RESET_POSITION' };
 
 export function createInitialState(source: string): TurnerState {
   const score = parseScoreText(source);
-  const events = expandScore(score);
+  const timeline = createTimeline(score);
   return {
     source,
     score,
-    events,
+    timeline,
     index: 0,
     marks: { startOccId: null, endOccId: null },
     laps: 0,
@@ -40,9 +49,10 @@ export function turnerReducer(state: TurnerState, action: TurnerAction): TurnerS
   switch (action.type) {
     case 'NEXT':
     case 'PREV': {
-      const range = resolveLoopRange(state.marks, state.events);
+      // 直接由 occ-N 下标解析，即使循环端点行没有在顺序栏窗口中渲染也不受影响
+      const range = state.timeline.resolveRange(state.marks);
       const dir = action.type === 'NEXT' ? 1 : -1;
-      const result = stepIndex(state.index, state.events.length, range, dir);
+      const result = stepIndex(state.index, state.timeline.total, range, dir);
       return {
         ...state,
         index: result.index,
@@ -51,18 +61,24 @@ export function turnerReducer(state: TurnerState, action: TurnerAction): TurnerS
     }
 
     case 'GOTO': {
-      const index = Math.max(0, Math.min(action.index, state.events.length - 1));
+      const index = Math.max(0, Math.min(action.index, state.timeline.total - 1));
       return { ...state, index };
     }
 
     case 'MARK_START': {
-      const occId = state.events[state.index]?.occId ?? null;
-      return { ...state, marks: { ...state.marks, startOccId: occId }, laps: 0 };
+      return {
+        ...state,
+        marks: { ...state.marks, startOccId: occIdFor(state.index) },
+        laps: 0,
+      };
     }
 
     case 'MARK_END': {
-      const occId = state.events[state.index]?.occId ?? null;
-      return { ...state, marks: { ...state.marks, endOccId: occId }, laps: 0 };
+      return {
+        ...state,
+        marks: { ...state.marks, endOccId: occIdFor(state.index) },
+        laps: 0,
+      };
     }
 
     case 'CLEAR_LOOP':
@@ -76,7 +92,7 @@ export function turnerReducer(state: TurnerState, action: TurnerAction): TurnerS
       return {
         source: action.source,
         score: action.score,
-        events: action.events,
+        timeline: action.timeline,
         index: action.index ?? 0,
         marks: action.marks ?? { startOccId: null, endOccId: null },
         laps: 0,
